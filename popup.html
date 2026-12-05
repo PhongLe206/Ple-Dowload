@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ple</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <main class="app">
+    <header class="header">
+      <div class="brand-group">
+        <img class="brand-logo" src="icons/logo.svg" alt="" width="26" height="26">
+        <h1 class="brand">Ple</h1>
+      </div>
+
+      <div class="header-actions">
+        <span id="siteLabel" class="site-badge" data-site="checking">Đang kiểm tra</span>
+        <button id="langBtn" class="lang-btn" type="button" title="Chuyển sang Tiếng Anh" aria-label="Ngôn ngữ: Tiếng Việt. Nhấn để chuyển sang Tiếng Anh">
+          <svg class="lang-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <circle cx="8" cy="8" r="6" stroke="currentColor" stroke-width="1.35"/>
+            <path d="M2.3 8H13.7M8 2C9.7 3.6 10.6 5.7 10.6 8C10.6 10.3 9.7 12.4 8 14C6.3 12.4 5.4 10.3 5.4 8C5.4 5.7 6.3 3.6 8 2Z" stroke="currentColor" stroke-width="1.25" stroke-linejoin="round"/>
+          </svg>
+          <span id="langCode" class="lang-code">VI</span>
+        </button>
+      </div>
+    </header>
+
+    <section class="panel" aria-labelledby="speedHeading">
+      <div class="control-group">
+        <div class="control-head">
+          <span class="control-label" id="speedHeading" data-i18n="speedLabel">Tốc độ</span>
+          <span id="speedHint" class="speed-hint">Cân bằng</span>
+        </div>
+
+        <div class="speed-options" id="speedGroup" role="radiogroup" aria-labelledby="speedHeading">
+          <label class="speed-option">
+            <input type="radio" name="speed" value="1">
+            <span data-i18n="speed1">Chậm</span>
+          </label>
+          <label class="speed-option">
+            <input type="radio" name="speed" value="2" checked>
+            <span data-i18n="speed2">Vừa</span>
+          </label>
+          <label class="speed-option">
+            <input type="radio" name="speed" value="3">
+            <span data-i18n="speed3">Nhanh</span>
+          </label>
+          <label class="speed-option">
+            <input type="radio" name="speed" value="4">
+            <span data-i18n="speed4">Rất nhanh</span>
+          </label>
+        </div>
+      </div>
+
+      <button id="printBtn" class="btn btn-primary" type="button" disabled data-busy="false">
+        <svg class="btn-icon icon-idle" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <path d="M4.5 5.5V2.75C4.5 2.33579 4.83579 2 5.25 2H10.75C11.1642 2 11.5 2.33579 11.5 2.75V5.5" stroke="currentColor" stroke-width="1.45" stroke-linecap="round"/>
+          <rect x="2.25" y="5.5" width="11.5" height="6" rx="1.75" stroke="currentColor" stroke-width="1.45"/>
+          <path d="M4.75 9.5H11.25V13.25C11.25 13.6642 10.9142 14 10.5 14H5.5C5.08579 14 4.75 13.6642 4.75 13.25V9.5Z" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="1.45" stroke-linejoin="round"/>
+        </svg>
+        <span class="btn-spinner" aria-hidden="true"></span>
+        <span id="printLabel">Bắt đầu</span>
+      </button>
+    </section>
+
+    <div class="secondary-actions" id="secondaryActions" hidden>
+      <button id="restoreBtn" class="btn btn-secondary" type="button" hidden>
+        <svg class="btn-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <path d="M3.5 6.5H10C11.933 6.5 13.5 8.067 13.5 10C13.5 11.933 11.933 13.5 10 13.5H6.5" stroke="currentColor" stroke-width="1.45" stroke-linecap="round"/>
+          <path d="M6 4L3.25 6.5L6 9" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        <span data-i18n="restoreBtn">Khôi phục trang</span>
+      </button>
+
+      <button id="clearBtn" class="btn btn-ghost" type="button" hidden title="Xóa cookie Studocu và tải lại trang">
+        <svg class="btn-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <path d="M13 8A5 5 0 1 1 11.54 4.46L13.25 6.15" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M13.25 3.25V6.15H10.35" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        <span data-i18n="clearBtn">Xóa cookie &amp; tải lại</span>
+      </button>
+    </div>
+
+    <div id="status" class="status" role="status" aria-live="polite" data-state="busy">Đang kiểm tra trang…</div>
+  </main>
+  <script src="popup.js"></script>
+</body>
+</html>
