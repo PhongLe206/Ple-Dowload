@@ -8,9 +8,6 @@
   Tiện ích mở rộng trình duyệt (Manifest V3) hỗ trợ chuẩn bị, nạp toàn bộ trang tài liệu và in sang PDF trên <strong>Studocu</strong> và <strong>Scribd</strong>.
 </p>
 
-<p align="center">
-  <em>Thuộc bộ nhận diện P-SUITE (P-DOWNLOAD) · Phiên bản 2.2.0 · Yêu cầu Chrome/Edge 119+</em>
-</p>
 
 ---
 
