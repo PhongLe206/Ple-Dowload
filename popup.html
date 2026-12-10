@@ -3,15 +3,15 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Ple</title>
+  <title>Ple Dowload</title>
   <link rel="stylesheet" href="popup.css">
 </head>
 <body>
   <main class="app">
     <header class="header">
       <div class="brand-group">
-        <img class="brand-logo" src="icons/logo.svg" alt="" width="26" height="26">
-        <h1 class="brand">Ple</h1>
+        <img class="brand-logo" src="icons/logo.svg" alt="" width="28" height="28">
+        <h1 class="brand">Ple Dowload</h1>
       </div>
 
       <div class="header-actions">
@@ -55,9 +55,8 @@
 
       <button id="printBtn" class="btn btn-primary" type="button" disabled data-busy="false">
         <svg class="btn-icon icon-idle" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-          <path d="M4.5 5.5V2.75C4.5 2.33579 4.83579 2 5.25 2H10.75C11.1642 2 11.5 2.33579 11.5 2.75V5.5" stroke="currentColor" stroke-width="1.45" stroke-linecap="round"/>
-          <rect x="2.25" y="5.5" width="11.5" height="6" rx="1.75" stroke="currentColor" stroke-width="1.45"/>
-          <path d="M4.75 9.5H11.25V13.25C11.25 13.6642 10.9142 14 10.5 14H5.5C5.08579 14 4.75 13.6642 4.75 13.25V9.5Z" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="1.45" stroke-linejoin="round"/>
+          <path d="M8 2.25V10.25M8 10.25L5 7.25M8 10.25L11 7.25" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M2.75 10.75V12.25C2.75 13.0784 3.42157 13.75 4.25 13.75H11.75C12.5784 13.75 13.25 13.0784 13.25 12.25V10.75" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
         </svg>
         <span class="btn-spinner" aria-hidden="true"></span>
         <span id="printLabel">Bắt đầu</span>
@@ -82,7 +81,12 @@
       </button>
     </div>
 
-    <div id="status" class="status" role="status" aria-live="polite" data-state="busy">Đang kiểm tra trang…</div>
+    <div class="status-card">
+      <div class="progress-track" id="progressTrack" hidden>
+        <div class="progress-bar" id="progressBar" data-indeterminate="false"></div>
+      </div>
+      <div id="status" class="status" role="status" aria-live="polite" data-state="busy">Đang kiểm tra trang…</div>
+    </div>
   </main>
   <script src="popup.js"></script>
 </body>

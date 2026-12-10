@@ -9,6 +9,7 @@
   const HYDRATION_SAMPLE_MS = 100;
   const BOTTOM_STABLE_MS = 1500;
   const IMAGE_TIMEOUT_MS = 15_000;
+  const FONT_TIMEOUT_MS = 5_000;
   const PAGE_SIZE_PAD = 2;
   const ZERO_BOX_PROPERTIES = [
     'margin-top', 'margin-right', 'margin-bottom', 'margin-left',
@@ -128,7 +129,7 @@
         element.classList.remove(...names);
         if (!hadAttribute && !element.classList.length) element.removeAttribute('class');
       }
-      for (const element of run.styles.keys()) restoreStyles(run, element);
+      for (const element of Array.from(run.styles.keys())) restoreStyles(run, element);
       for (const [element, attributes] of run.attributes) {
         for (const [name, { original, value }] of attributes) {
           if (element.getAttribute(name) !== value) continue;
@@ -347,11 +348,14 @@
     if (!pending.size) return Promise.resolve();
 
     return new Promise(resolve => {
+      let finished = false;
       const removeListeners = image => {
         image.removeEventListener('load', settled);
         image.removeEventListener('error', settled);
       };
       const finish = () => {
+        if (finished) return;
+        finished = true;
         clearTimeout(timer);
         for (const image of pending) removeListeners(image);
         signal.removeEventListener('abort', finish);
@@ -408,17 +412,25 @@
   function waitForFonts(signal) {
     if (!document.fonts || document.fonts.status === 'loaded') return Promise.resolve();
     return new Promise(resolve => {
+      let finished = false;
       const finish = () => {
+        if (finished) return;
+        finished = true;
+        clearTimeout(timer);
         signal.removeEventListener('abort', finish);
         resolve();
       };
+      const timer = setTimeout(finish, FONT_TIMEOUT_MS);
       signal.addEventListener('abort', finish, { once: true });
       document.fonts.ready.then(finish, finish);
     });
   }
 
-  function measure(page) {
+  function measure(page, range = document.createRange()) {
     const pageRect = page.getBoundingClientRect();
+    const originalW = Math.ceil(Math.max(page.offsetWidth, page.scrollWidth, pageRect.width));
+    const h = Math.ceil(Math.max(page.offsetHeight, page.scrollHeight, pageRect.height));
+    const threshold = originalW - 16;
     let contentRight = 0;
     const visibility = new Map();
     const isVisible = element => {
@@ -435,19 +447,23 @@
     };
 
     for (const element of page.querySelectorAll(MEDIA_SELECTOR)) {
-      if (isVisible(element)) includeRect(element.getBoundingClientRect());
-    }
-    const walker = document.createTreeWalker(page, NodeFilter.SHOW_TEXT);
-    const range = document.createRange();
-    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-      if (!node.textContent.trim() || (node.parentElement && !isVisible(node.parentElement))) continue;
-      range.selectNodeContents(node);
-      for (const rect of range.getClientRects()) includeRect(rect);
+      if (isVisible(element)) {
+        includeRect(element.getBoundingClientRect());
+        if (contentRight >= threshold) break;
+      }
     }
 
-    const originalW = Math.ceil(Math.max(page.offsetWidth, page.scrollWidth, pageRect.width));
+    if (contentRight < threshold) {
+      const walker = document.createTreeWalker(page, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        if (!node.nodeValue || !node.nodeValue.trim() || (node.parentElement && !isVisible(node.parentElement))) continue;
+        range.selectNodeContents(node);
+        for (const rect of range.getClientRects()) includeRect(rect);
+        if (contentRight >= threshold) break;
+      }
+    }
+
     const croppedW = contentRight > 0 ? Math.ceil(contentRight + 16) : originalW;
-    const h = Math.ceil(Math.max(page.offsetHeight, page.scrollHeight, pageRect.height));
     return { w: Math.min(originalW, croppedW), h };
   }
 
@@ -460,7 +476,8 @@
     await waitForFonts(signal);
     signal.throwIfAborted();
 
-    const measured = pages.map(page => ({ page, size: measure(page) }));
+    const measureRange = document.createRange();
+    const measured = pages.map(page => ({ page, size: measure(page, measureRange) }));
     const reference = measured.find(({ size: { w, h } }) => w > 0 && h > 0)?.size;
     if (!reference) throw createLocalizedError('Không đo được kích thước trang (đều bằng 0).', 'studocu_zero_size');
 

@@ -1,4 +1,7 @@
 (() => {
+  if (globalThis.__pleScribdInstalled) return;
+  globalThis.__pleScribdInstalled = true;
+
   const ROOT_SELECTOR = '.outer_page_container';
   const PAGE_SELECTOR = '.outer_page[id^="outer_page_"]';
   const STATE_KEY = '__scribdNativePrinterStateV1';
@@ -16,6 +19,10 @@
     return error;
   }
   const frame = () => new Promise(resolve => requestAnimationFrame(() => resolve()));
+  const parsePositiveFloat = value => {
+    const n = Number.parseFloat(value || '');
+    return Number.isFinite(n) && n > 0 ? n : 0;
+  };
   const pagesIn = root => Array.from(root.querySelectorAll(PAGE_SELECTOR))
     .map(el => ({ el, index: Number((el.id.match(/^outer_page_(\d+)$/) || [])[1]) }))
     .filter(item => Number.isFinite(item.index))
@@ -29,24 +36,20 @@
   }
 
   function pageSize(page) {
-    const parse = value => {
-      const n = Number.parseFloat(value || '');
-      return Number.isFinite(n) && n > 0 ? n : 0;
-    };
-    let width = parse(page.style.width);
-    let height = parse(page.style.height);
+    let width = parsePositiveFloat(page.style.width);
+    let height = parsePositiveFloat(page.style.height);
     if (!width || !height) {
       const computed = getComputedStyle(page);
-      width ||= parse(computed.width) || page.offsetWidth;
-      height ||= parse(computed.height) || page.offsetHeight;
+      width ||= parsePositiveFloat(computed.width) || page.offsetWidth;
+      height ||= parsePositiveFloat(computed.height) || page.offsetHeight;
     }
     if (!width || !height) {
       const inner = page.querySelector('.newpage');
       if (inner) {
         const scaleMatch = (inner.style.transform || '').match(/scale\(([^)]+)\)/);
-        const scale = scaleMatch ? parse(scaleMatch[1]) : 1;
-        width ||= parse(inner.style.width) * scale;
-        height ||= parse(inner.style.height) * scale;
+        const scale = scaleMatch ? parsePositiveFloat(scaleMatch[1]) : 1;
+        width ||= parsePositiveFloat(inner.style.width) * scale;
+        height ||= parsePositiveFloat(inner.style.height) * scale;
       }
     }
     return { width: Math.round(width * 100) / 100, height: Math.round(height * 100) / 100 };
@@ -99,10 +102,13 @@
     if (pageReady(page) || signal.aborted) return Promise.resolve();
     return new Promise(resolve => {
       let viewportSettled = false;
+      let finished = false;
       const check = () => {
-        if (pageReady(page) || (viewportSettled && pageReady(page, true))) finish();
+        if (!finished && pageReady(page, viewportSettled)) finish();
       };
       const finish = () => {
+        if (finished) return;
+        finished = true;
         observer.disconnect();
         page.removeEventListener('load', check, true);
         page.removeEventListener('error', check, true);
@@ -132,11 +138,14 @@
     return new Promise(resolve => {
       let fontsReady = !document.fonts || document.fonts.status === 'loaded';
       let graceDone = graceMs <= 0;
+      let finished = false;
       if (!pending.size && fontsReady && graceDone) {
         resolve();
         return;
       }
       const finish = () => {
+        if (finished) return;
+        finished = true;
         clearTimeout(deadline);
         clearTimeout(grace);
         root.removeEventListener('load', settled, true);
@@ -149,7 +158,7 @@
         check();
       };
       const check = () => {
-        if (!pending.size && fontsReady && graceDone) finish();
+        if (!finished && !pending.size && fontsReady && graceDone) finish();
       };
       const deadline = setTimeout(finish, timeoutMs);
       const grace = graceDone ? null : setTimeout(() => {
@@ -160,7 +169,7 @@
       root.addEventListener('error', settled, true);
       signal.addEventListener('abort', finish, { once: true });
       if (!fontsReady) {
-        document.fonts.ready.then(() => {
+        document.fonts.ready.catch(() => {}).finally(() => {
           fontsReady = true;
           check();
         });
@@ -206,6 +215,7 @@
       if (!pageReady(page)) graceUntil = performance.now() + LATE_BITMAP_GRACE_MS;
     };
     for (const { el: page } of viewer.pages) {
+      signal.throwIfAborted();
       if (pageReady(page)) addClass(state, page, 'snp-hydrate-page');
       else await visit(page);
     }
@@ -238,13 +248,17 @@
     }
     document.body.appendChild(moved);
 
+    const observedBodyChildren = new WeakSet();
     const hideBodyChild = el => {
       if (el === moved || el.nodeType !== 1) return;
       snapshotAttr(state, el, 'style');
       if (el.style.getPropertyValue('display') !== 'none' || el.style.getPropertyPriority('display') !== 'important') {
         el.style.setProperty('display', 'none', 'important');
       }
-      state.bodyObserver.observe(el, { attributes: true, attributeFilter: ['style'] });
+      if (!observedBodyChildren.has(el)) {
+        observedBodyChildren.add(el);
+        state.bodyObserver.observe(el, { attributes: true, attributeFilter: ['style'] });
+      }
     };
     state.bodyObserver = new MutationObserver(mutations => {
       for (const m of mutations) {
@@ -449,7 +463,10 @@
   chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     if (message?.type === 'SNP_PING') {
       const viewer = findViewer();
-      sendResponse({ pageCount: viewer ? viewer.pages.length : 0 });
+      sendResponse({
+        pageCount: viewer ? viewer.pages.length : 0,
+        prepared: Boolean(window[STATE_KEY]?.prepared)
+      });
       return;
     }
     if (message?.type === 'SNP_START') {

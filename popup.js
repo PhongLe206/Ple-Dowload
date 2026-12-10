@@ -3,6 +3,8 @@ const printLabel = document.getElementById('printLabel');
 const restoreButton = document.getElementById('restoreBtn');
 const clearButton = document.getElementById('clearBtn');
 const secondaryActions = document.getElementById('secondaryActions');
+const progressTrack = document.getElementById('progressTrack');
+const progressBar = document.getElementById('progressBar');
 const statusBox = document.getElementById('status');
 const siteLabel = document.getElementById('siteLabel');
 const speedGroup = document.getElementById('speedGroup');
@@ -11,8 +13,10 @@ const langButton = document.getElementById('langBtn');
 const langCode = document.getElementById('langCode');
 const speedInputs = Array.from(speedGroup.querySelectorAll('input[name="speed"]'));
 
-const SPEED_STORAGE_KEY = 'studocu-print-speed';
-const LANG_STORAGE_KEY = 'ple-lang';
+const SPEED_STORAGE_KEY = 'ple-download-speed';
+const LEGACY_SPEED_STORAGE_KEY = 'studocu-print-speed';
+const LANG_STORAGE_KEY = 'ple-download-lang';
+const LEGACY_LANG_STORAGE_KEY = 'ple-lang';
 
 const SPEEDS = {
   1: { scrollStep: 0.125, scribdFactor: 2.5, hintKey: 'hint1' },
@@ -20,6 +24,15 @@ const SPEEDS = {
   3: { scrollStep: 0.5, scribdFactor: 0.65, hintKey: 'hint3' },
   4: { scrollStep: 1, scribdFactor: 0.35, hintKey: 'hint4' }
 };
+
+const INDETERMINATE_KEYS = new Set([
+  'studocu_activating',
+  'studocu_hydrated_loading_images',
+  'studocu_loading_images',
+  'scribdPreparing',
+  'cookiesClearing',
+  'cookiesCleared'
+]);
 
 const I18N = {
   vi: {
@@ -156,7 +169,21 @@ const I18N = {
   }
 };
 
-let currentLang = localStorage.getItem(LANG_STORAGE_KEY) === 'en' ? 'en' : 'vi';
+function readPref(key, legacyKey) {
+  try {
+    return localStorage.getItem(key) ?? (legacyKey ? localStorage.getItem(legacyKey) : null);
+  } catch {
+    return null;
+  }
+}
+
+function writePref(key, value) {
+  try {
+    localStorage.setItem(key, value);
+  } catch {}
+}
+
+let currentLang = readPref(LANG_STORAGE_KEY, LEGACY_LANG_STORAGE_KEY) === 'en' ? 'en' : 'vi';
 let currentTab;
 let site = 'checking';
 let scribdFrameId;
@@ -179,6 +206,43 @@ function createAppError(key, params = null, fallback = '') {
   err.i18nKey = key;
   err.i18nParams = params;
   return err;
+}
+
+function extractError(error, fallbackKey) {
+  return {
+    key: error?.i18nKey || (error?.message ? null : fallbackKey),
+    params: error?.i18nParams || null,
+    fallback: error?.message || t(fallbackKey)
+  };
+}
+
+function updateProgress({ visible = false, percent = 0, indeterminate = false } = {}) {
+  progressTrack.hidden = !visible;
+  progressBar.dataset.indeterminate = visible && indeterminate ? 'true' : 'false';
+  if (!visible || indeterminate) {
+    progressBar.style.width = '0%';
+    return;
+  }
+  const clamped = Math.max(0, Math.min(100, Math.round(percent)));
+  progressBar.style.width = `${clamped}%`;
+}
+
+function computeProgressState() {
+  if (lastStatus.error || lastStatus.state !== 'busy') return { visible: false };
+
+  const key = lastStudocuState && site === 'studocu' ? lastStudocuState.messageKey : lastStatus.key;
+  const params = lastStudocuState && site === 'studocu' ? lastStudocuState.messageParams : lastStatus.params;
+
+  if (key === 'studocu_hydrating' && params?.total > 0) {
+    return { visible: true, percent: (params.hydrated / params.total) * 100 };
+  }
+  if (key === 'studocu_preparing_layout' && params?.total > 0) {
+    return { visible: true, percent: (params.loaded / params.total) * 100 };
+  }
+  if (key && INDETERMINATE_KEYS.has(key)) {
+    return { visible: true, indeterminate: true };
+  }
+  return { visible: false };
 }
 
 function renderSiteBadge() {
@@ -207,6 +271,7 @@ function renderStatus() {
 
   statusBox.textContent = message;
   statusBox.dataset.state = lastStatus.error ? 'error' : lastStatus.state;
+  updateProgress(computeProgressState());
 }
 
 function applyLanguage() {
@@ -263,6 +328,7 @@ function setBusy(busy, labelKey = busy ? 'preparingBtn' : 'startBtn') {
   printLabel.textContent = t(labelKey);
   setSpeedDisabled(busy);
   clearButton.disabled = busy;
+  restoreButton.disabled = busy && labelKey !== 'printingBtn';
 }
 
 function syncSecondaryVisibility() {
@@ -343,7 +409,10 @@ async function connectStudocu() {
 function reloadAndWait(tabId, timeoutMs = 20000) {
   return new Promise(resolve => {
     let sawLoading = false;
+    let settled = false;
     const done = () => {
+      if (settled) return;
+      settled = true;
       chrome.tabs.onUpdated.removeListener(listener);
       clearTimeout(timer);
       resolve();
@@ -355,7 +424,7 @@ function reloadAndWait(tabId, timeoutMs = 20000) {
     };
     const timer = setTimeout(done, timeoutMs);
     chrome.tabs.onUpdated.addListener(listener);
-    chrome.tabs.reload(tabId);
+    Promise.resolve(chrome.tabs.reload(tabId)).catch(done);
   });
 }
 
@@ -367,24 +436,46 @@ async function getFrames() {
   return (await chrome.webNavigation.getAllFrames({ tabId: currentTab.id })) || [];
 }
 
-async function connectScribd() {
+async function findScribdViewer() {
   const frames = await getFrames();
   const responses = await Promise.allSettled(frames.map(({ frameId }) => sendScribd('SNP_PING', undefined, frameId)));
-  let viewer;
+  let viewer = null;
   responses.forEach((result, index) => {
-    const pageCount = result.status === 'fulfilled' ? result.value?.pageCount : 0;
-    if (pageCount > (viewer?.pageCount || 0)) viewer = { frameId: frames[index].frameId, pageCount };
+    if (result.status !== 'fulfilled') return;
+    const pageCount = result.value?.pageCount || 0;
+    if (pageCount > (viewer?.pageCount || 0)) {
+      viewer = {
+        frameId: frames[index].frameId,
+        pageCount,
+        prepared: Boolean(result.value?.prepared)
+      };
+    }
   });
+  return viewer;
+}
+
+async function connectScribd() {
+  let viewer = await findScribdViewer();
+  if (!viewer) {
+    try {
+      await chrome.scripting.executeScript({
+        target: { tabId: currentTab.id, allFrames: true },
+        files: ['content.js']
+      });
+    } catch {}
+    viewer = await findScribdViewer();
+  }
   if (!viewer) throw createAppError('scribdNotFound');
+
   scribdFrameId = viewer.frameId;
   setStatus({ key: 'scribdFound', params: { count: viewer.pageCount }, state: 'ready' });
   printButton.disabled = false;
-  restoreButton.hidden = true;
+  restoreButton.hidden = !viewer.prepared;
   syncSecondaryVisibility();
 }
 
 async function initialize() {
-  setSelectedSpeed(localStorage.getItem(SPEED_STORAGE_KEY));
+  setSelectedSpeed(readPref(SPEED_STORAGE_KEY, LEGACY_SPEED_STORAGE_KEY));
   applyLanguage();
 
   [currentTab] = await chrome.tabs.query({ active: true, currentWindow: true });
@@ -396,7 +487,7 @@ async function initialize() {
     clearButton.hidden = false;
     syncSecondaryVisibility();
     await connectStudocu();
-  } else if (/^https:\/\/(?:[^/]+\.)?scribd\.com\//i.test(url)) {
+  } else if (/^https:\/\/(?:[^/]+\.)?scribd\.com(?:\/|$)/i.test(url)) {
     site = 'scribd';
     renderSiteBadge();
     await connectScribd();
@@ -411,14 +502,14 @@ async function initialize() {
 
 langButton.addEventListener('click', () => {
   currentLang = currentLang === 'vi' ? 'en' : 'vi';
-  localStorage.setItem(LANG_STORAGE_KEY, currentLang);
+  writePref(LANG_STORAGE_KEY, currentLang);
   applyLanguage();
 });
 
 speedGroup.addEventListener('change', event => {
   const value = event.target?.value;
   if (SPEEDS[value]) {
-    localStorage.setItem(SPEED_STORAGE_KEY, value);
+    writePref(SPEED_STORAGE_KEY, value);
     updateSpeedHint(value);
   }
 });
@@ -454,12 +545,7 @@ printButton.addEventListener('click', async () => {
       setBusy(false, 'startBtn');
     }
   } catch (error) {
-    setStatus({
-      key: error?.i18nKey || (error?.message ? null : 'prepareFailed'),
-      params: error?.i18nParams || null,
-      fallback: error?.message || t('prepareFailed'),
-      error: true
-    });
+    setStatus({ ...extractError(error, 'prepareFailed'), error: true });
     setBusy(false, 'startBtn');
   }
 });
@@ -477,12 +563,7 @@ restoreButton.addEventListener('click', async () => {
       setStatus({ key: 'scribdRestored', state: 'ready' });
     }
   } catch (error) {
-    setStatus({
-      key: error?.i18nKey || (error?.message ? null : 'restoreFailed'),
-      params: error?.i18nParams || null,
-      fallback: error?.message || t('restoreFailed'),
-      error: true
-    });
+    setStatus({ ...extractError(error, 'restoreFailed'), error: true });
   } finally {
     restoreButton.disabled = false;
   }
@@ -501,11 +582,11 @@ clearButton.addEventListener('click', async () => {
     await reloadAndWait(currentTab.id);
     await connectStudocu();
   } catch (error) {
-    const errorKey = error?.i18nKey || (error?.message ? null : 'cookiesFailed');
+    const extracted = extractError(error, 'cookiesFailed');
     setStatus({
       key: 'errorPrefix',
-      params: { error: error?.message || '', errorKey, errorParams: error?.i18nParams || null },
-      fallback: error?.message || t('cookiesFailed'),
+      params: { error: extracted.fallback, errorKey: extracted.key, errorParams: extracted.params },
+      fallback: extracted.fallback,
       error: true
     });
     setBusy(false, 'startBtn');
@@ -517,10 +598,5 @@ window.addEventListener('pagehide', stopStudocuPoll);
 initialize().catch(error => {
   printButton.disabled = true;
   setSpeedDisabled(true);
-  setStatus({
-    key: error?.i18nKey || (error?.message ? null : 'connectError'),
-    params: error?.i18nParams || null,
-    fallback: error?.message || t('connectError'),
-    error: true
-  });
+  setStatus({ ...extractError(error, 'connectError'), error: true });
 });

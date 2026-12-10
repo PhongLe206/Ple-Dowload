@@ -99,6 +99,10 @@
   function isVisible(element) {
     if (!element || !element.isConnected || element.hidden) return false;
     if (element.disabled || element.getAttribute('aria-disabled') === 'true') return false;
+    if (typeof element.checkVisibility === 'function' &&
+        !element.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) {
+      return false;
+    }
     const rect = element.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return false;
     const style = getComputedStyle(element);
@@ -221,13 +225,17 @@
   }
 
   function stop() {
+    if (done) return;
     done = true;
     clearTimeout(debounceTimer);
+    debounceTimer = 0;
     clearTimeout(stopTimer);
+    stopTimer = 0;
     for (const id of fallbackTimers) clearTimeout(id);
     fallbackTimers = [];
     observer?.disconnect();
     observer = null;
+    window.removeEventListener('pagehide', stop);
   }
 
   function attemptReject() {
@@ -274,14 +282,18 @@
     if (settingsBtn) {
       openedSettings = true;
       clickControl(settingsBtn);
-      scheduleCheck(250);
+      scheduleCheck(250, true);
     }
   }
 
-  function scheduleCheck(delay = CHECK_DEBOUNCE_MS) {
+  function scheduleCheck(delay = CHECK_DEBOUNCE_MS, force = false) {
     if (done) return;
+    if (!force && debounceTimer) return;
     clearTimeout(debounceTimer);
-    debounceTimer = setTimeout(attemptReject, delay);
+    debounceTimer = setTimeout(() => {
+      debounceTimer = 0;
+      attemptReject();
+    }, delay);
   }
 
   function start() {
@@ -305,6 +317,7 @@
       subtree: true
     });
 
+    window.addEventListener('pagehide', stop, { once: true });
     stopTimer = setTimeout(stop, MAX_WATCH_MS);
     attemptReject();
     if (!done) {

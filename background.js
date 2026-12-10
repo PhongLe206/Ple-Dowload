@@ -18,7 +18,9 @@ async function clearStudocuCookies() {
       const cleanDomain = cookie.domain.replace(/^\./, '');
       const protocol = cookie.secure ? 'https:' : 'http:';
       const url = `${protocol}//${cleanDomain}${cookie.path}`;
-      const partition = cookie.partitionKey?.topLevelSite || '';
+      const partition = cookie.partitionKey
+        ? `${cookie.partitionKey.topLevelSite || ''}:${cookie.partitionKey.hasCrossSiteAncestor ? '1' : '0'}`
+        : '';
       const key = `${cookie.storeId}|${partition}|${url}|${cookie.name}`;
       if (seen.has(key)) continue;
       seen.add(key);
@@ -40,11 +42,12 @@ async function clearStudocuCookies() {
   return results.filter(result => result.status === 'fulfilled' && result.value).length;
 }
 
-chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (sender?.id && sender.id !== chrome.runtime.id) return;
   if (message?.type === 'CLEAR_STUDOCU_COOKIES') {
     clearStudocuCookies()
       .then(count => sendResponse({ ok: true, count }))
-      .catch(error => sendResponse({ ok: false, error: error.message }));
+      .catch(error => sendResponse({ ok: false, error: error?.message || String(error) }));
     return true;
   }
 });
